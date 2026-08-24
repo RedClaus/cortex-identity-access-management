@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: HCL lint
+        run: |
+          if command -v terraform >/dev/null 2>&1; then
+            terraform fmt -check -recursive
+          else
+            echo "terraform not installed, skipping HCL fmt"
+          fi
+
+      - name: ShellCheck
+        uses: ludeeus/action-shellcheck@2.0.0
+
+      - name: Boundary check
+        run: |
+          if grep -riE 'BNY|RedClaus' . --exclude-dir=.git --exclude-dir=.github; then
+            echo "::error::Forbidden reference found in repository"
+            exit 1
+          fi
+          echo "Boundary check passed"

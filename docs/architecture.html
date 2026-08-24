@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cortex LAN Identity Architecture</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+<style>
+  body { font-family: -apple-system, sans-serif; background: #0a0e14; color: #d4d4d4; margin: 0; padding: 40px; }
+  .container { max-width: 1400px; margin: 0 auto; }
+  h1 { color: #00d4ff; border-bottom: 2px solid #00d4ff; padding-bottom: 12px; }
+  h2 { color: #7ee787; margin-top: 40px; }
+  h3 { color: #ffa657; }
+  .arch-diagram { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px; margin: 20px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 15px 0; background: #161b22; }
+  th, td { border: 1px solid #30363d; padding: 10px; text-align: left; }
+  th { background: #21262d; color: #00d4ff; }
+  .component { display: inline-block; padding: 15px 25px; margin: 8px; border-radius: 6px; font-weight: 600; }
+  .vpn { background: #1f6feb; color: white; }
+  .vault { background: #d29922; color: black; }
+  .ldap { background: #a371f7; color: white; }
+  .tdm { background: #f85149; color: white; }
+  .brain { background: #2ea043; color: white; }
+  .service { background: #6e7681; color: white; }
+  pre { background: #0d1117; border: 1px solid #30363d; padding: 15px; border-radius: 6px; overflow-x: auto; }
+  code { color: #79c0ff; }
+  .warning { background: #4c1d1d; border-left: 4px solid #f85149; padding: 15px; margin: 15px 0; }
+  .success { background: #0f2914; border-left: 4px solid #2ea043; padding: 15px; margin: 15px 0; }
+  .phase { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px; margin: 20px 0; }
+  .phase-title { color: #7ee787; font-size: 1.2em; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>🔐 Cortex LAN Identity & Access Management Architecture</h1>
+<p style="color: #8b949e; font-size: 1.1em;">Unified design leveraging <strong>cortex-key-vault</strong> + LDAP + CortexBrain SSoT</p>
+
+<div class="arch-diagram">
+<h3>System Architecture</h3>
+<pre class="mermaid">
+flowchart TB
+    subgraph Boundary["🌐 Network Boundary"]
+        W1[Mac Workstation<br/>192.168.1.155]
+        W2[Dell GB10<br/>192.168.1.239]
+        W3[Pink RTX3090<br/>192.168.1.212]
+        W4[Haroldbot<br/>192.168.1.128]
+    end
+    
+    subgraph Identity["🔑 Identity Layer"]
+        Vault[("cortex-key-vault<br/>AES-256 + A2A mTLS<br/>:8200")]
+        LDAP[("OpenLDAP<br/>Org Sync Cron<br/>:389")]
+        KC["Keycloak<br/>SSO Bridge<br/>:8080"]
+    end
+    
+    subgraph Routing["🚦 Routing Layer"]
+        TDM["Cortex-TDM Router<br/>:9100 HAProxy<br/>Dell + Pink VRRP"]
+        Brain["CortexBrain<br/>Mesh AI Organs<br/>Go Service"]
+    end
+    
+    subgraph Services["🛠️ Service Layer"]
+        Claude["Claude Code<br/>Cody Worker"]
+        Sk[Pinky Brain<br/>SDXL Engine]
+        Grafana["Monitoring Stack<br/>Grafana :3000"]
+    end
+    
+    W1 -->|"LDAP Bind"| LDAP
+    W1 -->|"JWT Auth"| Vault
+    W2 -->|"JWT Auth"| Vault
+    W3 -->|"JWT Auth"| Vault
+    W4 -->|"JWT Auth"| Vault
+    
+    LDAP -->|"User Sync"| Vault
+    Vault -->|"Role Tokens"| TDM
+    Vault -->|"JWKS URI"| Brain
+    Brain -->|"SSoT Mesh"| TDM
+    
+    TDM -->|"Route Request"| Sk
+    TDM -->|"Route Request"| Claude
+    TDM -->|"Metrics"| Grafana
+    Brain -->|"HTTP :8088"| Grafana
+    
+    classDef boundary fill:#1f6feb,stroke:#58a6ff,color:#fff
+    classDef vault fill:#d29922,stroke:#d29922,color:#000
+    classDef identity fill:#a371f7,stroke:#a371f7,color:#fff
+    classDef routing fill:#f85149,stroke:#f85149,color:#fff
+    classDef brain fill:#2ea043,stroke:#2ea043,color:#fff
+    classDef service fill:#6e7681,stroke:#6e7681,color:#fff
+    
+    class W1,W2,W3,W4 boundary
+    class Vault vault
+    class LDAP,KC identity
+    class TDM routing
+    class Brain brain
+    class Claude,Sk,Grafana service
+</pre>
+</div>
+
+<h2>🧬 Component Roles & Boundaries</h2>
+<table>
+<thead>
+<tr><th>Layer</th><th>Component</th><th>Responsibility</th><th>Key Constraint</th></tr>
+</thead>
+<tbody>
+<tr><td>🌐 Network</td><td>LAN Nodes (Dell/Pink/Haroldbot/Mac)</td><td>Physical access entry points</td><td>All traffic on 192.168.1.0/24</td></tr>
+<tr><td>🔑 Identity</td><td>cortex-key-vault (SSoT)</td><td>Master credential store + auth broker</td><td>No public exposure; bridge-bound only</td></tr>
+<tr><td>🔑 Identity</td><td>OpenLDAP (optional)</td><td>User directory sync from employer (generic)</td><td>Read-only from services; write from cron only</td></tr>
+<tr><td>🔑 Identity</td><td>Keycloak (SSO bridge)</td><td>Browser-based SSO + SAML/OIDC</td><td>Optional; CLI services skip it</td></tr>
+<tr><td>🚦 Routing</td><td>Cortex-TDM Router</td><td>LLM traffic orchestration + role enforcement</td><td>Enforces JWT on all /admin/* endpoints</td></tr>
+<tr><td>🚦 Routing</td><td>CortexBrain Mesh</td><td>AI organizational memory + SSoT</td><td>Vault-signed JWTs required for AI access</td></tr>
+<tr><td>🛠️ Service</td><td>Claude/Cody/SDXL</td><td>Request execution layer</td><td>No direct internet access; vault-mediated only</td></tr>
+</tbody>
+</table>
+
+<h2>🔄 Authentication Flow</h2>
+<div class="arch-diagram">
+<pre class="mermaid">
+sequenceDiagram
+    participant Client as Mac Workstation
+    participant Vault as cortex-key-vault
+    participant LDAP as OpenLDAP
+    participant TDM as Cortex-TDM
+    participant Model as LLM Backend
+    
+    Client->>LDAP: 1. LDAP Bind (username/password)
+    LDAP-->>Client: 2. User DN + groups
+    Client->>Vault: 3. POST /v1/auth/cortex-brain/login
+    Note over Vault: Validates LDAP credentials<br/>Issues short-lived JWT (5min TTL)
+    Vault-->>Client: 4. JWT + refresh_token
+    
+    Client->>TDM: 5. POST /v1/chat/completions<br/>Authorization: Bearer JWT
+    TDM->>Vault: 6. Validate JWT signature (A2A mTLS)
+    Vault-->>TDM: 7. Auth claim + role policies
+    TDM->>Model: 8. Route to permitted backend
+    Model-->>Client: 9. Response (with rate-limit headers)
+    
+    Note over Vault: JWT TTL = 5min<br/>Refresh on demand only
+</pre>
+</div>
+
+<h2>🛡️ Security Boundaries</h2>
+
+<div class="success">
+<strong>✅ Cortex-Key-Vault as SSoT</strong><br>
+All identity, credentials, and roles anchored in vault. No service has direct access to anything except through vault-mediated JWTs. TTLs enforced at issuance (5min default, 1h max).
+</div>
+
+<div class="warning">
+<strong>⚠️ Hard Constraints (from your operational reality)</strong><br>
+<ul style="margin: 5px 0;">
+<li>NO public exposure of any identity component</li>
+<li>NO plaintext secrets on disk (.env files are toxic)</li>
+<li>NO external dependencies for auth (offline-friendly)</li>
+<li>NEVER hardcode service tokens in Go source</li>
+<li>ADHERE to existing A2A mTLS infrastructure</li>
+</ul>
+</div>
+
+<h2>🚀 Deployment Phases</h2>
+
+<div class="phase">
+<div class="phase-title">Phase 1: Foundation (Week 1)</div>
+<ul>
+<li>Inventory all existing .env files (scoped to /Users/normanking)</li>
+<li<li><li>Migrate credentials from .env → vault secret mounts</li>
+<li>Stand up OpenLDAP container with org schema sync (nightly cron)</li>
+<li>Validate A2A mTLS certs in <code>~/.cortex/certs/</code></li>
+<li>Deploy vault auth method <code>cortex-brain</code></li>
+</ul>
+</div>
+
+<div class="phase">
+<div class="phase-title">Phase 2: TDM Integration (Week 2)</div>
+<ul>
+<li>Replace <code>TDM_ADMIN_TOKEN</code> with JWT validation middleware</li>
+<li>Map roles: <code>tdm-admin</code>, <code>model-selector</code>, <code>traffic-gen</code></li>
+<li>Shadow rollout on Pink (.212) first; soak 72h; then Dell (.239)</li>
+<li>Validate via <code>/admin/dashboard-metrics</code> per-node signals</li>
+</ul>
+</div>
+
+<div class="phase">
+<div class="phase-title">Phase 3: Service Mesh (Week 3)</div>
+<ul>
+<li>CortexBrain gains vault-signed JWT issuance for AI organ calls</li>
+<li>Claude Code worker gains vault credentials for cron jobs</li>
+<li>Grafana dashboards use vault-derived service account</li>
+<li>Complete audit trail via <code>vault audit log</code></li>
+</ul>
+</div>
+
+<div class="phase">
+<div class="phase-title">Phase 4: Hardening (Week 4+)</div>
+<ul>
+<li>Optional Keycloak SSO for browser-based admin UI</li>
+<li>Rotate all derived tokens monthly via automation</li>
+<li>Implement JWT revocation list in vault transit engine</li>
+<li>Document runbook for incident response</li>
+</ul>
+</div>
+
+<h2>📋 Why This Beats Alternatives</h2>
+<table>
+<thead>
+<tr><th>Approach</th><th>Operational Burden</th><th>Security</th><th>LAN-Suitable</th><th>Verdict</th></tr>
+</thead>
+<tbody>
+<tr style="background: #0f2914;">
+<td><strong>Vault + LDAP (this plan)</strong></td><td>Low (reuses infra)</td><td>Excellent (mTLS + TTL)</td><td>Yes</td><td>✅ Recommended</td>
+</tr>
+<tr>
+<td>Keycloak-only</td><td>Medium (new service)</td><td>Good (OAuth 2.0)</td><td>Yes</td><td>⚠️ Viable</td>
+</tr>
+<tr>
+<td>FreeIPA</td><td>High (Windows complexity)</td><td>Good (Kerberos)</td><td>Partial</td><td>❌ Overkill</td>
+</tr>
+<tr>
+<td>Custom OAuth</td><td>Very High (DIY)</td><td>Risky (prehistoric SSL)</td><td>Yes</td><td>❌ Avoid</td>
+</tr>
+<tr>
+<td>Cloud OIDC (Auth0/etc)</td><td>Low (managed)</td><td>Good (delegated)</td><td>No (cloud dependency)</td><td>❌ Breaks offline</td>
+</tr>
+</tbody>
+</table>
+
+<div style="margin-top: 40px; padding: 20px; border: 1px dashed #00d4ff; border-radius: 8px;">
+<h3>🎯 Next Action</h3>
+<p><strong>Run this inventory first:</strong></p>
+<pre><code># Inventory all credentials across nodes
+vault list secret/data/cortex-brain/ -recursive > /tmp/vault-inventory.txt
+
+# Identify migration candidates (secrets currently in .env)
+grep -l "API_KEY\|TOKEN\|SECRET\|PASSWORD" ~/.env* 2>/dev/null
+
+# Verify A2A mTLS is healthy
+docker exec vault-agent vault read -format=json auth/cortex-brain/config
+</code></pre>
+</div>
+
+</div>
+</body>
+</html>
