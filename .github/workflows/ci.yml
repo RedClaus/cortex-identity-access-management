@@ -25,8 +25,9 @@ jobs:
 
       - name: Boundary check
         run: |
-          if grep -riE 'BNY|RedClaus' . --exclude-dir=.git --exclude-dir=.github; then
-            echo "::error::Forbidden reference found in repository"
+          set +e
+          if git ls-files | xargs grep -iE 'BNY|RedClaus' 2>/dev/null; then
+            echo "::error::Forbidden reference found"
             exit 1
           fi
           echo "Boundary check passed"
